@@ -697,7 +697,9 @@ function describeEntry(e) {
 /** "Edited at 11:40 a.m. · was 8:45 a.m. – 10:12 a.m. · was on 1001" */
 function editNote(e) {
   if (e.editedAt == null) return '';
-  const parts = [`Edited at ${fmtTime(e.editedAt)}`];
+  // Edits made on a later day (fixing history) show the date as well as the time.
+  const editedDay = dayOf(e.editedAt);
+  const parts = [editedDay === e.day ? `Edited at ${fmtTime(e.editedAt)}` : `Edited ${fmtMdy(editedDay)} ${fmtTime(e.editedAt)}`];
   if (e.manual) {
     if (e.origDuration != null) parts.push(`was +${fmtDur(e.origDuration)}`);
   } else if (e.origStart != null || e.origEnd != null) {
@@ -711,7 +713,7 @@ function editNote(e) {
 const ICON_EDIT = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
 const ICON_DELETE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
 
-/** Time-stamped log for one day. Every entry can be deleted; [canEdit] (today) adds Edit. */
+/** Time-stamped log for one day. Every entry can be deleted; [canEdit] adds Edit. */
 function renderLog(entries, canEdit) {
   if (!entries.length) return '<div class="muted small">No entries</div>';
   return entries.map(e => {
@@ -756,9 +758,9 @@ function renderHistory() {
           return `<div class="proj-row"><strong>${esc(p ? p.number : '?')}</strong>
             <span class="grow ellipsis">${esc(p ? p.name : 'Deleted project')}</span><span class="mono">${fmtHours(t)}</span></div>`;
         }).join('')}
-        ${open ? '' : '<div class="small muted" style="margin-top:6px">Tap to show start/stop times or delete entries</div>'}
+        ${open ? '' : '<div class="small muted" style="margin-top:6px">Tap to show, edit or delete start/stop times</div>'}
       </div>
-      ${open ? `<hr><div class="small" style="color:var(--primary);font-weight:600;margin-bottom:4px">Time log</div>${renderLog(entriesForDay(day), false)}` : ''}
+      ${open ? `<hr><div class="small" style="color:var(--primary);font-weight:600;margin-bottom:4px">Time log</div>${renderLog(entriesForDay(day), true)}` : ''}
     </div>`;
   }).join('');
 }
@@ -1045,7 +1047,7 @@ function editEntryDialog(id) {
 
   if (e.manual) {
     const mins = Math.floor((e.duration || 0) / 60000);
-    openDialog(`<h2>Edit manual entry</h2><div class="small muted">Added at ${fmtTime(e.createdAt)}</div>
+    openDialog(`<h2>Edit manual entry</h2><div class="small" style="font-weight:600">${fmtDayLong(e.day)}</div><div class="small muted">Added at ${fmtTime(e.createdAt)}</div>
       <form method="dialog" id="ef">${projectSelect}
         <div class="row" style="align-items:flex-end">
           <div class="grow"><label for="eh">Hours</label><input id="eh" type="number" inputmode="numeric" min="0" max="24" value="${Math.floor(mins / 60)}"></div>
@@ -1082,7 +1084,7 @@ function editEntryDialog(id) {
   }
 
   const running = e.end == null;
-  openDialog(`<h2>Edit time entry</h2>
+  openDialog(`<h2>Edit time entry</h2><div class="small" style="font-weight:600">${fmtDayLong(e.day)}</div>
     <form method="dialog" id="ef">${projectSelect}
       <div class="row" style="align-items:flex-end">
         <div class="grow"><label for="estart">Start</label><input id="estart" type="time" step="60" value="${timeValue(e.start)}"></div>

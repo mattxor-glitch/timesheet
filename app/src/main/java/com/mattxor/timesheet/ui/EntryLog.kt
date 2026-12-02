@@ -37,7 +37,7 @@ import com.mattxor.timesheet.data.TimeEntry
 
 /**
  * The time-stamped log for one day: every start/stop and every manual entry, oldest first.
- * Each entry has a menu to delete it, and to edit it when [canEdit] is true (today only).
+ * Each entry has a menu to delete it, and to edit it when [canEdit] is true.
  */
 @Composable
 fun EntryLog(
@@ -133,7 +133,12 @@ private fun describe(e: TimeEntry): String = when {
 /** "Edited at 11:40 a.m. · was 8:45 a.m. – 10:12 a.m. · was on 1001" */
 private fun editNote(e: TimeEntry, projects: Map<Long, Project>): String? {
     val editedAt = e.startEditedAtMillis ?: return null
-    val parts = mutableListOf("Edited at ${formatTime(editedAt)}")
+    // Edits made on a later day (fixing history) show the date as well as the time.
+    val editedDay = com.mattxor.timesheet.data.TimesheetRepository.dayOf(editedAt)
+    val parts = mutableListOf(
+        if (editedDay == e.day) "Edited at ${formatTime(editedAt)}"
+        else "Edited ${formatDateMdy(editedDay)} ${formatTime(editedAt)}"
+    )
     if (e.manual) {
         e.originalDurationMillis?.let { parts += "was +${formatDuration(it)}" }
     } else if (e.originalStartMillis != null || e.originalEndMillis != null) {

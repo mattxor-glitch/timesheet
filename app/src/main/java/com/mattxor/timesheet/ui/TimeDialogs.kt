@@ -248,7 +248,7 @@ fun EditEntryDialog(
         }
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Edit manual entry") },
+            title = { Text("Edit manual entry · ${formatDayShort(entry.day)}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Added at ${formatTime(entry.createdAtMillis)}", style = MaterialTheme.typography.bodyMedium)
@@ -301,7 +301,7 @@ fun EditEntryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit time entry") },
+        title = { Text("Edit time entry · ${formatDayShort(entry.day)}") },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
