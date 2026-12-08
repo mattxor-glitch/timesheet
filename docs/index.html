@@ -720,9 +720,9 @@ function renderLog(entries, canEdit) {
     const p = projectById(e.projectId);
     const notes = [
       isAdjustment(e) ? `At ${fmtTime(e.createdAt)} · was ${fmtDur(e.setTotal - (e.duration || 0))} · ${fmtSigned(e.duration || 0)}`
-        : e.manual ? `Added at ${fmtTime(e.createdAt)}` : '',
+        : (e.manual || e.added) ? addedNote(e) : '',
       editNote(e)].filter(Boolean);
-    const tag = (e.manual || e.editedAt != null) ? '<span class="tag">MANUAL</span>' : '';
+    const tag = (e.manual || e.added || e.editedAt != null) ? '<span class="tag">MANUAL</span>' : '';
     const time = e.manual ? '' : `<span class="mono small" data-live="e:${e.id}">0:00:00</span>`;
     return `<div class="log-entry"><div class="grow">
         <div><span class="mono" style="font-weight:600">${describeEntry(e)}</span>${tag}</div>
@@ -735,6 +735,12 @@ function renderLog(entries, canEdit) {
   }).join('');
 }
 
+/** "Added at 9:40 AM", or "Added 12/08/2026 9:40 AM" when it was added on a later day. */
+function addedNote(e) {
+  const d = dayOf(e.createdAt);
+  return d === e.day ? `Added at ${fmtTime(e.createdAt)}` : `Added ${fmtMdy(d)} ${fmtTime(e.createdAt)}`;
+}
+
 function renderHistory() {
   const byDay = new Map();
   for (const e of S.entries) {
@@ -744,8 +750,9 @@ function renderHistory() {
     m.set(e.projectId, (m.get(e.projectId) || 0) + elapsed(e, e.end));
   }
   const days = [...byDay.keys()].sort((a, b) => b - a);
-  if (!days.length) return '<div class="empty">No history yet.<br>Each day\'s times are saved here after midnight.</div>';
-  return days.map(day => {
+  const addBtn = `<button class="btn" style="width:100%;margin-bottom:12px;padding:12px" data-action="add-entry" data-day="${today - 1}">+ Add entry to a past day</button>`;
+  if (!days.length) return addBtn + '<div class="empty">No history yet.<br>Each day\'s times are saved here after midnight.</div>';
+  return addBtn + days.map(day => {
     const totals = [...byDay.get(day)].map(([k, v]) => [k, Math.max(0, v)]).sort((a, b) => b[1] - a[1]);
     const sum = totals.reduce((s, [, t]) => s + t, 0);
     const open = expanded.has(day);
@@ -760,7 +767,8 @@ function renderHistory() {
         }).join('')}
         ${open ? '' : '<div class="small muted" style="margin-top:6px">Tap to show, edit or delete start/stop times</div>'}
       </div>
-      ${open ? `<hr><div class="small" style="color:var(--primary);font-weight:600;margin-bottom:4px">Time log</div>${renderLog(entriesForDay(day), true)}` : ''}
+      ${open ? `<hr><div class="small" style="color:var(--primary);font-weight:600;margin-bottom:4px">Time log</div>${renderLog(entriesForDay(day), true)}
+        <button class="btn text" style="margin-top:6px" data-action="add-entry" data-day="${day}">+ Add entry to this day</button>` : ''}
     </div>`;
   }).join('');
 }
@@ -1037,6 +1045,98 @@ function resolveTime(entry, value, orig) {
   return new Date(y, mo, da, hh, mm).getTime();
 }
 
+/** Adds an entry to any day up to today (including days with no entries, e.g. a missed day):
+    start/stop times or a total amount. Logged as manual and stamped with when it was added. */
+async function addEntryOn(projectId, day, kind, a, b) {
+  const now = Date.now(), ch = newChange();
+  if (day > dayOf(now)) return toast("Can't add time to a future day");
+  let e;
+  if (kind === 'times') {
+    e = { id: -1, projectId, day, start: a, end: b, manual: false };
+    const err = validateTimer(e, a, b, now);
+    if (err) return toast(err);
+    e = newEntry(projectId, a, { day, end: b, createdAt: now, added: true });
+  } else {
+    if (!(a > 0)) return toast('Enter an amount of time');
+    e = newEntry(projectId, now, { day, end: now, manual: true, duration: a, createdAt: now });
+  }
+  S.entries.push(e); ch.entries.push(e);
+  expanded.add(day);
+  await commit(ch);
+  toast(`Entry added to ${fmtMdy(day)}`);
+}
+
+function addEntryDialog(initialDay) {
+  const projects = S.projects.filter(p => !p.archived)
+    .sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true, sensitivity: 'base' }) || a.name.localeCompare(b.name));
+  if (!projects.length) return toast('Add a project first');
+  const day0 = Math.min(initialDay, today);
+  const [y, m, d] = ymd(day0), [ty, tm, td] = ymd(today);
+  openDialog(`<h2>Add entry</h2>
+    <form method="dialog" id="af">
+      <label for="adate">Date</label><input id="adate" type="date" value="${y}-${pad(m + 1)}-${pad(d)}" max="${ty}-${pad(tm + 1)}-${pad(td)}" style="width:100%">
+      <label for="aproj">Project</label><select id="aproj" style="width:100%">
+        ${projects.map(p => `<option value="${p.id}">${esc(projLabel(p))}</option>`).join('')}</select>
+      <div class="row" style="margin-top:12px;gap:16px">
+        <label style="margin:0;color:inherit;display:flex;gap:6px;align-items:center"><input type="radio" name="akind" value="times" checked style="width:auto"> Start &amp; stop</label>
+        <label style="margin:0;color:inherit;display:flex;gap:6px;align-items:center"><input type="radio" name="akind" value="total" style="width:auto"> Total time</label>
+      </div>
+      <div class="row" id="atimes" style="align-items:flex-end">
+        <div class="grow"><label for="astart">Start</label><input id="astart" type="time" step="60" value="08:00"></div>
+        <div class="grow"><label for="aend">Stop</label><input id="aend" type="time" step="60" value="16:00"></div>
+      </div>
+      <div class="row" id="atotal" style="align-items:flex-end" hidden>
+        <div class="grow"><label for="ah">Hours</label><input id="ah" type="number" inputmode="numeric" min="0" max="24" placeholder="0"></div>
+        <div class="grow"><label for="am">Minutes</label><input id="am" type="number" inputmode="numeric" min="0" max="59" placeholder="0"></div>
+      </div>
+      <div class="small muted" style="margin-top:8px">Logged as a manual entry, stamped with the time you add it.</div>
+      <div class="err" id="aerr"></div>
+      <div class="actions"><button type="button" class="btn text" id="acancel">Cancel</button>
+        <button type="submit" class="btn text" id="aadd">Add</button></div></form>`, dlg => {
+    const q = s => dlg.querySelector(s);
+    const dateEl = q('#adate'), proj = q('#aproj'), add = q('#aadd'), err = q('#aerr');
+    let day = day0, kind = 'times', a = 0, b = 0;
+    const check = () => {
+      kind = dlg.querySelector('input[name=akind]:checked').value;
+      q('#atimes').hidden = kind !== 'times';
+      q('#atotal').hidden = kind !== 'total';
+      let msg = '';
+      const dv = dateEl.value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dv)) msg = 'Choose a date';
+      else {
+        const [yy, mm, dd] = dv.split('-').map(Number);
+        day = Math.round(Date.UTC(yy, mm - 1, dd) / DAY);
+        if (day > today) msg = "Can't add time to a future day";
+      }
+      if (!msg && kind === 'times') {
+        const draft = { id: -1, day, manual: false };
+        a = resolveTime(draft, q('#astart').value, null);
+        b = resolveTime(draft, q('#aend').value, null);
+        msg = (isNaN(a) || isNaN(b)) ? 'Enter a start and stop time' : (validateTimer(draft, a, b, Date.now()) || '');
+      } else if (!msg) {
+        const hs = q('#ah').value.trim(), ms = q('#am').value.trim();
+        const h = hs === '' ? 0 : Number(hs), mi = ms === '' ? 0 : Number(ms);
+        if (!Number.isInteger(h) || !Number.isInteger(mi) || h < 0 || mi < 0) msg = 'Enter whole hours and minutes';
+        else if (mi > 59) msg = 'Minutes must be 0–59';
+        a = (h * 60 + mi) * 60000;
+        if (!msg && a <= 0) msg = 'Enter an amount of time';
+        if (!msg && a > 24 * 3600000) msg = 'Up to 24 hours at a time';
+      }
+      err.textContent = msg;
+      add.disabled = !!msg;
+    };
+    dlg.querySelectorAll('input, select').forEach(el => { el.addEventListener('input', check); el.addEventListener('change', check); });
+    check();
+    q('#acancel').onclick = () => dlg.close();
+    q('#af').onsubmit = ev => {
+      ev.preventDefault(); check();
+      if (add.disabled) return;
+      dlg.close();
+      addEntryOn(Number(proj.value), day, kind, a, b);
+    };
+  });
+}
+
 function editEntryDialog(id) {
   const e = S.entries.find(x => x.id === id);
   if (!e) return;
@@ -1182,6 +1282,7 @@ main.addEventListener('click', async e => {
     }
     case 'edit-entry': editEntryDialog(id); break;
     case 'edit-today': editTodayDialog(); break;
+    case 'add-entry': addEntryDialog(Number(el.dataset.day)); break;
     case 'expand': {
       const day = Number(el.dataset.day);
       expanded.has(day) ? expanded.delete(day) : expanded.add(day);

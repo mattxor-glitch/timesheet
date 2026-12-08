@@ -21,6 +21,9 @@ Starting another project stops the current one, and tapping the running tile sto
 - **Edit today's time**: tap *Edit* on the Today card to see every project's total for today, or long-press a
   tile → *Edit today's time*. Enter the total it should be; the difference is logged as a time-stamped
   **manual** adjustment (e.g. "Set total to 2:30 · was 2:45 · −0:15"). Delete the adjustment to undo it.
+- **Add entries to past days**: History → *Add entry to a past day* (or *Add entry to this day* on a day) for a
+  missed day or a forgotten timer: pick the date, project, and start/stop times or a total amount. Marked
+  **manual** and stamped with when it was added.
 - **Edit and delete entries**: in today's log or any day in History, each entry can be edited or deleted:
   start/stop times, project, or a manual entry's amount. Edits can't overlap other entries or go into the
   future; they're marked **manual** with the edit time and the original values.
