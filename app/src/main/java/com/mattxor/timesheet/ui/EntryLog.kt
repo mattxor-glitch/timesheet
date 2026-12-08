@@ -121,6 +121,13 @@ fun EntryLog(
 
 private fun TimeEntry.sortTime(): Long = if (manual) createdAtMillis else startMillis
 
+/** "Added at 9:40 AM", or "Added 12/08/2026 9:40 AM" when it was added on a later day. */
+private fun addedNote(e: TimeEntry): String {
+    val addedDay = com.mattxor.timesheet.data.TimesheetRepository.dayOf(e.createdAtMillis)
+    return if (addedDay == e.day) "Added at ${formatTime(e.createdAtMillis)}"
+    else "Added ${formatDateMdy(addedDay)} ${formatTime(e.createdAtMillis)}"
+}
+
 fun projectLabel(p: Project?): String = p?.let { "${it.number} ${it.name}".trim() } ?: "Deleted project"
 
 private fun describe(e: TimeEntry): String = when {
@@ -170,7 +177,7 @@ private fun EntryRow(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (entry.manual || entry.isEdited) {
+                if (entry.manual || entry.isEdited || entry.addedByHand) {
                     Spacer(Modifier.width(8.dp))
                     ManualTag()
                 }
@@ -188,7 +195,7 @@ private fun EntryRow(
                         "At ${formatTime(entry.createdAtMillis)} · was ${formatDuration((entry.setTotalMillis ?: 0) - delta)} · " +
                             formatSignedDuration(delta)
                     }
-                    entry.manual -> "Added at ${formatTime(entry.createdAtMillis)}"
+                    entry.manual || entry.addedByHand -> addedNote(entry)
                     else -> null
                 },
                 editNote(entry, projects),

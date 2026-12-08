@@ -71,6 +71,45 @@ class TimesheetRepository(context: Context, val settings: Settings) {
             delta
         }
 
+    /**
+     * Adds a start/stop entry by hand on [day] (any day up to today), e.g. for a missed day.
+     * Same checks as editing: within that day, stop after start, not in the future, no overlaps.
+     */
+    suspend fun addTimerEntryOn(
+        projectId: Long,
+        day: Long,
+        start: Long,
+        end: Long,
+        now: Long = System.currentTimeMillis(),
+    ): String? = db.withTransaction {
+        if (day > dayOf(now)) return@withTransaction "Can't add time to a future day"
+        val draft = TimeEntry(
+            id = -1, projectId = projectId, day = day, startMillis = start, endMillis = end,
+            createdAtMillis = now, addedByHand = true,
+        )
+        validateTimerTimes(draft, start, end, dao.getEntriesForDay(day), now)?.let { return@withTransaction it }
+        dao.insertEntry(draft.copy(id = 0))
+        null
+    }
+
+    /** Adds a total amount of time to [projectId] on [day] (any day up to today). */
+    suspend fun addManualTimeOn(
+        projectId: Long,
+        day: Long,
+        durationMillis: Long,
+        now: Long = System.currentTimeMillis(),
+    ): String? {
+        if (day > dayOf(now)) return "Can't add time to a future day"
+        if (durationMillis <= 0) return "Enter an amount of time"
+        dao.insertEntry(
+            TimeEntry(
+                projectId = projectId, day = day, startMillis = now, endMillis = now,
+                manual = true, durationMillis = durationMillis, createdAtMillis = now,
+            )
+        )
+        return null
+    }
+
     /** Deletes any entry (including a running timer, which simply stops counting). */
     suspend fun deleteEntry(entry: TimeEntry) {
         dao.deleteEntry(entry.id)

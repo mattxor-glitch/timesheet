@@ -62,6 +62,8 @@ data class TimeEntry(
     /** Set for "set today's total" adjustments: the total the project was set to. The adjustment
         itself is [durationMillis], which may be negative. */
     val setTotalMillis: Long? = null,
+    /** A start/stop entry typed in by hand afterwards (e.g. for a missed day), added at [createdAtMillis]. */
+    @ColumnInfo(defaultValue = "0") val addedByHand: Boolean = false,
 ) {
     fun elapsed(now: Long): Long =
         if (manual) (durationMillis ?: 0L)

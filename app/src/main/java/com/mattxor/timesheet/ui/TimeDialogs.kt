@@ -14,17 +14,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,9 +46,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mattxor.timesheet.data.Project
 import com.mattxor.timesheet.data.TimeEntry
 import com.mattxor.timesheet.data.TimesheetRepository
+import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -446,4 +453,131 @@ fun SetTotalDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/**
+ * Adds an entry to any day up to today, including days with no entries (e.g. a missed day):
+ * either start/stop times or a total amount. It's logged as manual with the time it was added.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddEntryDialog(
+    initialDay: Long,
+    today: Long,
+    projects: List<Project>,
+    entriesForDay: (Long) -> Flow<List<TimeEntry>>,
+    onDismiss: () -> Unit,
+    onAddTimer: (projectId: Long, day: Long, start: Long, end: Long) -> Unit,
+    onAddTotal: (projectId: Long, day: Long, durationMillis: Long) -> Unit,
+) {
+    val zone = ZoneId.systemDefault()
+    val is24 = DateFormat.is24HourFormat(LocalContext.current)
+    var day by rememberSaveable { mutableLongStateOf(initialDay.coerceAtMost(today)) }
+    var projectId by rememberSaveable { mutableLongStateOf(projects.firstOrNull()?.id ?: -1L) }
+    var byTimes by rememberSaveable { mutableStateOf(true) }
+    var pickingDate by rememberSaveable { mutableStateOf(false) }
+    var hours by rememberSaveable { mutableStateOf("") }
+    var minutes by rememberSaveable { mutableStateOf("") }
+    val startState = rememberTimePickerState(8, 0, is24)
+    val endState = rememberTimePickerState(16, 0, is24)
+    val dayEntries by remember(day) { entriesForDay(day) }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val now = System.currentTimeMillis()
+    val date = LocalDate.ofEpochDay(day)
+    val start = date.atTime(startState.hour, startState.minute).atZone(zone).toInstant().toEpochMilli()
+    val end = date.atTime(endState.hour, endState.minute).atZone(zone).toInstant().toEpochMilli()
+    val h = hours.toIntOrNull() ?: 0
+    val m = minutes.toIntOrNull() ?: 0
+    val total = (h * 60L + m) * 60_000L
+    val error = when {
+        projects.none { it.id == projectId } -> "Add a project first"
+        day > today -> "Can't add time to a future day"
+        byTimes -> TimesheetRepository.validateTimerTimes(
+            TimeEntry(id = -1, projectId = projectId, day = day, startMillis = start, endMillis = end),
+            start, end, dayEntries, now,
+        )
+        m > 59 -> "Minutes must be 0–59"
+        total <= 0 -> "Enter an amount of time"
+        total > 24 * 3_600_000L -> "Up to 24 hours at a time"
+        else -> null
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add entry") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(onClick = { pickingDate = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Date: ${formatDayLong(day)}", modifier = Modifier.weight(1f))
+                    Text(" ▾")
+                }
+                if (projects.isNotEmpty()) ProjectPicker(projectId, projects) { projectId = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = byTimes, onClick = { byTimes = true }, label = { Text("Start & stop") })
+                    FilterChip(selected = !byTimes, onClick = { byTimes = false }, label = { Text("Total time") })
+                }
+                if (byTimes) {
+                    Text("Start", style = MaterialTheme.typography.labelLarge)
+                    TimeInput(state = startState)
+                    Text("Stop", style = MaterialTheme.typography.labelLarge)
+                    TimeInput(state = endState)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = hours,
+                            onValueChange = { hours = it.filter(Char::isDigit).take(2) },
+                            label = { Text("Hours") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = minutes,
+                            onValueChange = { minutes = it.filter(Char::isDigit).take(2) },
+                            label = { Text("Minutes") },
+                            singleLine = true,
+                            isError = m > 59,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Text(
+                    "Logged as a manual entry, stamped with the time you add it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = error == null, onClick = {
+                if (byTimes) onAddTimer(projectId, day, start, end) else onAddTotal(projectId, day, total)
+            }) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+
+    if (pickingDate) {
+        val dayMs = 86_400_000L
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = day * dayMs,
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= today * dayMs
+            },
+        )
+        DatePickerDialog(
+            onDismissRequest = { pickingDate = false },
+            confirmButton = {
+                TextButton(enabled = state.selectedDateMillis != null, onClick = {
+                    state.selectedDateMillis?.let { day = Math.floorDiv(it, dayMs) }
+                    pickingDate = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { pickingDate = false }) { Text("Cancel") } },
+        ) { DatePicker(state = state) }
+    }
 }

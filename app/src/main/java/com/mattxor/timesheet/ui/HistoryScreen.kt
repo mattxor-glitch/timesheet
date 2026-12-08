@@ -11,7 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,23 +39,34 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun HistoryScreen(vm: TimesheetViewModel, modifier: Modifier) {
     val days by vm.history.collectAsStateWithLifecycle()
     val projects by vm.projectsById.collectAsStateWithLifecycle()
+    val activeProjects by vm.projects.collectAsStateWithLifecycle()
+    val today by vm.today.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(setOf<Long>()) }
-
-    if (days.isEmpty()) {
-        Text(
-            "No history yet.\nEach day's times are saved here after midnight.",
-            modifier = modifier.fillMaxWidth().padding(32.dp),
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        return
-    }
+    // Day the "Add entry" dialog opens on; null = closed.
+    var addOn by rememberSaveable { mutableStateOf<Long?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "add") {
+            FilledTonalButton(onClick = { addOn = today - 1 }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add entry to a past day")
+            }
+        }
+        if (days.isEmpty()) {
+            item(key = "empty") {
+                Text(
+                    "No history yet.\nEach day's times are saved here after midnight.",
+                    modifier = Modifier.fillMaxWidth().padding(32.dp),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+        }
         items(days, key = { it.day }) { day ->
             val isOpen = day.day in expanded
             Card(onClick = { expanded = if (isOpen) expanded - day.day else expanded + day.day }) {
@@ -115,6 +131,11 @@ fun HistoryScreen(vm: TimesheetViewModel, modifier: Modifier) {
                             onEditTimer = vm::editTimerEntry,
                             onEditManual = vm::editManualEntry,
                         )
+                        TextButton(onClick = { addOn = day.day }) {
+                            Icon(Icons.Filled.Add, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add entry to this day")
+                        }
                     } else {
                         Text(
                             "Tap to show, edit or delete start/stop times",
@@ -126,5 +147,25 @@ fun HistoryScreen(vm: TimesheetViewModel, modifier: Modifier) {
                 }
             }
         }
+    }
+
+    addOn?.let { initialDay ->
+        AddEntryDialog(
+            initialDay = initialDay,
+            today = today,
+            projects = activeProjects,
+            entriesForDay = vm::entriesForDay,
+            onDismiss = { addOn = null },
+            onAddTimer = { projectId, day, start, end ->
+                vm.addTimerEntryOn(projectId, day, start, end)
+                expanded = expanded + day
+                addOn = null
+            },
+            onAddTotal = { projectId, day, duration ->
+                vm.addManualTimeOn(projectId, day, duration)
+                expanded = expanded + day
+                addOn = null
+            },
+        )
     }
 }

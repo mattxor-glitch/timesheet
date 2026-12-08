@@ -131,6 +131,18 @@ class TimesheetViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun addTimerEntryOn(projectId: Long, day: Long, start: Long, end: Long) {
+        viewModelScope.launch {
+            _messages.send(repo.addTimerEntryOn(projectId, day, start, end) ?: "Entry added to ${formatDateMdy(day)}")
+        }
+    }
+
+    fun addManualTimeOn(projectId: Long, day: Long, durationMillis: Long) {
+        viewModelScope.launch {
+            _messages.send(repo.addManualTimeOn(projectId, day, durationMillis) ?: "Time added to ${formatDateMdy(day)}")
+        }
+    }
+
     fun deleteEntry(entry: TimeEntry) {
         viewModelScope.launch {
             repo.deleteEntry(entry)
